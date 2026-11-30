@@ -247,7 +247,12 @@ def enqueue_document_event(doc, method=None):
 
 def deliver_document_event(doctype, name, notification_event, actor, amended=False):
 	event = notification_event
-	doc = frappe.get_doc(doctype, name)
+	# Serialize delivery with an initial-count fold that deletes the voucher.
+	try:
+		doc = frappe.get_doc(doctype, name, for_update=True)
+	except frappe.DoesNotExistError:
+		frappe.clear_last_message()
+		return
 	original = frappe.session.user
 	try:
 		frappe.set_user(actor)

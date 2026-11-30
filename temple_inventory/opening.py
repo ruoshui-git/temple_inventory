@@ -245,7 +245,9 @@ def validate_opening(doc):
 			if cint(item.has_expiry_date) and not batch.expiry_date:
 				frappe.throw(f"物品 {item.item_name}（{item.name}）的批次 {row.batch_no} 必须填写到期日期。")
 			row.use_serial_batch_fields = 1
-		if not flt(row.get("valuation_rate")):
+		if not flt(row.get("valuation_rate")) and not (
+			doc.flags.ti_initial_count and row.allow_zero_valuation_rate
+		):
 			set_valuation_rate_or_allow_zero(doc, row)
 	if serial_rows:
 		serial_docs = frappe.get_all(

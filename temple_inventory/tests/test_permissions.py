@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe.handler import execute_cmd
 
 from temple_inventory import deployment, warehouse_rename
 from temple_inventory.patches import install_native_roles
@@ -226,6 +227,73 @@ class PermissionTests(NativeDocumentTests):
 			require_frontend_account()
 		frappe.set_user("Administrator")
 
+	def _call_initial_count(self, method, verb, **params):
+		with (
+			patch.object(frappe.local, "request", frappe._dict(method=verb, headers={}), create=True),
+			patch.object(frappe.local, "form_dict", frappe._dict(params), create=True),
+		):
+			return execute_cmd(f"temple_inventory.initial_count.{method}")
+
+	def test_initial_count_endpoints_require_an_inventory_administrator(self):
+		for role in (VIEWER, OPERATOR, MANAGER, "System Manager"):
+			frappe.set_user(self._user(role, role.lower().replace(" ", "-")))
+			try:
+				for method, verb, params in (
+					("state", "GET", {"warehouses": [self.a]}),
+					("reset", "POST", {"dry_run": 1}),
+					(
+						"replace_openings",
+						"POST",
+						{
+							"rooms": [{"warehouse": self.a, "rows": []}],
+							"expected": {self.a: "unused"},
+							"request_id": self.token * 2,
+						},
+					),
+				):
+					with self.subTest(role=role, method=method), self.assertRaises(frappe.PermissionError):
+						self._call_initial_count(method, verb, **params)
+			finally:
+				frappe.set_user("Administrator")
+
+	def test_initial_count_whitelist_enforces_http_methods_and_scopes_admin_receipts(self):
+		from temple_inventory import initial_count
+
+		user = self._user(ADMINISTRATOR)
+		for endpoint, verbs in (
+			(initial_count.state, {"GET", "POST"}),
+			(initial_count.reset, {"POST"}),
+			(initial_count.replace_openings, {"POST"}),
+		):
+			self.assertIn(endpoint, frappe.whitelisted)
+			self.assertNotIn(endpoint, frappe.guest_methods)
+			self.assertEqual(set(frappe.allowed_http_methods_for_whitelisted_func[endpoint]), verbs)
+		with patch.object(initial_count, "_scope_warehouses", return_value={self.a}):
+			try:
+				frappe.set_user(user)
+				self.assertNotIn("System Manager", frappe.get_roles())
+				params = {"warehouses": [self.a], "request_id": self.token * 2}
+				for verb in ("GET", "POST"):
+					response = self._call_initial_count("state", verb, **params)
+					self.assertEqual(set(response["rooms"]), {self.a})
+					self.assertTrue(response["rooms"][self.a]["digest"])
+					self.assertIsNone(response["replacement"])
+				for method in ("reset", "replace_openings"):
+					with self.subTest(method=method), self.assertRaises(frappe.PermissionError):
+						self._call_initial_count(method, "GET")
+				result = self._call_initial_count(
+					"replace_openings",
+					"POST",
+					rooms=[{"warehouse": self.a, "rows": []}],
+					expected={self.a: response["rooms"][self.a]["digest"]},
+					request_id=params["request_id"],
+				)
+				self.assertEqual(result["openings"], {self.a: None})
+				self.assertEqual(self._call_initial_count("state", "GET", **params)["replacement"], result)
+			finally:
+				frappe.set_user("Administrator")
+			self.assertIsNone(self._call_initial_count("state", "GET", **params)["replacement"])
+
 	def test_movement_pages_skip_reconciliations_without_doctype_read(self):
 		from temple_inventory import browse, counts
 
@@ -335,6 +403,7 @@ class PermissionTests(NativeDocumentTests):
 			conversions,
 			counts,
 			imports,
+			initial_count,
 			native_api,
 			native_files,
 			opening,
@@ -401,6 +470,8 @@ class PermissionTests(NativeDocumentTests):
 			"imports.report": lambda: imports.report("nope"),
 			"imports.retry": lambda: imports.retry("nope"),
 			"imports.item_catalog": lambda: imports.item_catalog(),
+			"initial_count.replace_openings": lambda: initial_count.replace_openings([], {}, request_id),
+			"initial_count.reset": lambda: initial_count.reset(dry_run=1),
 			"opening.ensure_batch": lambda: opening.ensure_batch(self.item, f"Viewer batch {self.token}"),
 			"opening.generate_serials": lambda: opening.generate_serials(self.item, 1),
 			"activities.delete_activity": lambda: activities.delete_activity(
@@ -778,6 +849,9 @@ def _endpoint_policies():
 		"imports.retry": "WRITE",
 		"imports.status": "WRITE",
 		"imports.upload": "WRITE",
+		"initial_count.replace_openings": "WRITE",
+		"initial_count.reset": "WRITE",
+		"initial_count.state": "READ",
 		"activities.activity_label": "READ",
 		"activities.delete_activity": "WRITE",
 		"activities.delete_activity_type": "WRITE",

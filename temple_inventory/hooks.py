@@ -26,6 +26,7 @@ doc_events = {
 	"*": {
 		"before_validate": "temple_inventory.activities.lock_document_references",
 		"before_submit": "temple_inventory.native_balances.lock_stock_locations",
+		"before_cancel": "temple_inventory.native_balances.lock_stock_locations",
 		"after_insert": "temple_inventory.read_cache.invalidate_after_commit",
 		"on_update": "temple_inventory.read_cache.invalidate_after_commit",
 		"on_update_after_submit": "temple_inventory.read_cache.invalidate_after_commit",

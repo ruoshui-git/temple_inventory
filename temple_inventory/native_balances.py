@@ -355,7 +355,7 @@ def reconciliation_serial_allocations(row, *, bundle_cache=None, bundle_loader=N
 
 
 def lock_stock_locations(doc, method=None):
-	"""Coordinate counts with ordinary native stock submissions in either editor."""
+	"""Coordinate counts and folds with ordinary stock writes in either editor."""
 	if doc.doctype not in (
 		"Stock Entry",
 		"Stock Reconciliation",
@@ -368,10 +368,15 @@ def lock_stock_locations(doc, method=None):
 	):
 		return
 	locations = set()
-	for row in doc.get("items") or []:
-		for field in ("warehouse", "s_warehouse", "t_warehouse"):
-			if row.get(field):
-				locations.add(row.get(field))
-	locations.update(row.get("warehouse") for row in doc.get("ti_count_review") or [] if row.get("warehouse"))
+	for version in filter(None, (doc, doc.get_doc_before_save())):
+		if version.doctype == "Stock Reservation Entry" and version.warehouse:
+			locations.add(version.warehouse)
+		rows = [*(version.get("items") or []), *(version.get("ti_count_review") or [])]
+		locations.update(
+			row.get(field)
+			for row in rows
+			for field in ("warehouse", "s_warehouse", "t_warehouse", "rejected_warehouse")
+			if row.get(field)
+		)
 	for location in sorted(locations):
 		frappe.db.get_value("Warehouse", location, "name", for_update=True)

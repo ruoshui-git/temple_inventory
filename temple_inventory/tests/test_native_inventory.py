@@ -25,6 +25,7 @@ from temple_inventory.tests.test_furniture_seed import (
 	FurnitureSeedUnitTests,
 )
 from temple_inventory.tests.test_imports import ItemImportTests
+from temple_inventory.tests.test_initial_count import InitialCountTests
 from temple_inventory.tests.test_item_images import ItemImageTests
 from temple_inventory.tests.test_native_documents import NativeDocumentTests
 from temple_inventory.tests.test_native_reports_as_of import NativeReportsAsOfTests
@@ -62,7 +63,18 @@ def _rollback_audit_snapshot():
 		"select field, value from tabSingles where doctype='Temple Inventory Settings' order by field",
 		as_dict=True,
 	)
-	counts = {doctype: frappe.db.count(doctype) for doctype in ("Warehouse", "Item", "Stock Entry")}
+	counts = {
+		doctype: frappe.db.count(doctype)
+		for doctype in (
+			"Warehouse",
+			"Item",
+			"Batch",
+			"Stock Entry",
+			"Stock Reconciliation",
+			"Stock Ledger Entry",
+			"Serial and Batch Bundle",
+		)
+	}
 	return {"settings": [dict(row) for row in settings], "counts": counts}
 
 
@@ -87,6 +99,7 @@ def run(test_name=None):
 		AdversarialTests,
 		OpeningStockTests,
 		OpeningStockImportTests,
+		InitialCountTests,
 		BrowseGoldenTests,
 		ConfigurationTests,
 		NativeWarehouseTests,
