@@ -24,12 +24,20 @@ services:
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
       - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL in .env}
       - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      # Host-managed dynamic routes for co-tenant projects (production: the
+      # security cloud's TURN-over-TLS route). Empty on hosts without one.
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      # TURN over TLS for the co-tenant security cloud; only production
+      # publishes this port (production.yaml).
+      - --entrypoints.turntls.address=:5349
     ports:
       - 80:80
       - 443:443
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - cert-data:/letsencrypt
+      - ./dynamic:/etc/traefik/dynamic:ro
     labels:
       traefik.enable: "true"
       traefik.docker.network: kufang-edge

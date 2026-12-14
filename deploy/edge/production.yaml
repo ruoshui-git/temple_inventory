@@ -2,6 +2,12 @@
 # kufang-production-security@docker; no non-production router uses HSTS.
 services:
   traefik:
+    # TURN over TLS for the co-tenant security cloud (security.tmbase.org): the
+    # route in dynamic/ forwards it to coturn on the host via host.docker.internal.
+    ports:
+      - 5349:5349
+    extra_hosts:
+      - host.docker.internal:host-gateway
     labels:
       traefik.http.routers.kufang-production-www.rule: Host(`www.kufang.org`)
       traefik.http.routers.kufang-production-www.entrypoints: websecure

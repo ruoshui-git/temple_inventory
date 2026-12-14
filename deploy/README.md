@@ -257,6 +257,25 @@ deleted in production disappear from staging too. Staging mutes email, clears
 restored mail credentials and pending messages, sets its own host name and
 disables scheduler delivery before exposing the restored site.
 
+## Co-tenant: security cloud (production host)
+
+The production host also runs the security cloud (`security.tmbase.org`) as its
+own Compose project `hik-cloud`, maintained in the separate `hik` repository
+(`deploy/cloud/shared-edge/`). It joins `kufang-edge` with its own Traefik
+labels (router names prefixed `hik-`), publishes no ports, and runs coturn on
+the host network for TURN (UDP/TCP 3478, UDP relay 49160-49259 in ufw). This
+edge supports it with:
+
+- `--providers.file.directory=/etc/traefik/dynamic`, mounted read-only from
+  `/srv/kufang/edge/dynamic/` (host-managed; empty on other hosts). The security
+  cloud's operator installs its TURN-over-TLS route there.
+- the `turntls` entrypoint on `:5349`, published only by `production.yaml`,
+  with `extra_hosts: host.docker.internal:host-gateway` so the route reaches
+  coturn on the host.
+
+Never run `docker compose down -v` or prune volumes for the `hik-cloud`
+project. Its data volume holds the security system's database and keys.
+
 ## Stack scripts on hosts
 
 The first install of each `/srv/kufang/<env>` stack remains a one-time manual
