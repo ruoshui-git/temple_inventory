@@ -74,7 +74,7 @@ companies = json.loads(sys.argv[1])
 environment = sys.argv[2]
 if not companies:
 	raise SystemExit("restore drill found no Company rows")
-if environment in {"sample", "production"} and "Org" not in companies:
+if environment == "production" and "Org" not in companies:
 	raise SystemExit(f"{environment} backup is missing expected company Org: {companies}")
 PY
 printf 'Restore drill passed\n  project: %s\n  site: %s\n  image: %s\n  ping: %s\n  Item / Stock Ledger Entry / User: %s\n  companies: %s\n' \

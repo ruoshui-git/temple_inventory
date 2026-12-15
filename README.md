@@ -44,7 +44,7 @@ checks the warehouse contract, stocked leaves and image coverage.
 
 The command requires the MariaDB root password and an exact `RESET <site>`
 confirmation. It accepts only `development.localhost` (or a site whose config sets
-`temple_inventory_sample_site=1`, such as CI and the public sample site) and refuses
+`temple_inventory_sample_site=1`, such as CI) and refuses
 a site without `developer_mode=1` unless you pass `--allow-non-developer` together
 with `--yes-i-understand-this-is-destructive`. The existing `Administrator` password
 is preserved. Run `--help` for company, currency and fiscal-year options.
@@ -75,14 +75,11 @@ If the compose file changes the password, that file is the source of truth.
 It permanently removes all database records, does not create a backup, and must
 never be used on a production site. Progress, server errors, and tracebacks are
 shown directly in the terminal and written to `logs/temple-sample-reset-*.log`.
-The script accepts only `development.localhost`. The public sample site is created
-once by [deploy/stack/bootstrap.sh](deploy/stack/bootstrap.sh); see
-[deploy/README.md](deploy/README.md).
+The development reset targets `development.localhost`.
 
 ### Demo accounts
 
-Every full sample seed creates these accounts, so <https://sample.kufang.online/inventory>
-has them after each deployment. So does `development.localhost` after a sample reset.
+A full sample reset on `development.localhost` creates these demo accounts.
 All of them, and `Administrator`, sign in with the password `admin`. These are public
 demo logins; production disables every `*@example.com` account.
 
@@ -129,8 +126,8 @@ limits apply on top of the role.
 
 Agents and Git run on the WSL2 host; Bench, MariaDB and Redis run in Docker. See
 AGENTS.md ("Development environment") for the `scripts/dx` wrapper and compose
-commands, and [deploy/README.md](deploy/README.md) for the sample deployment that
-every push to `main` triggers.
+commands, and [deploy/README.md](deploy/README.md) for image releases and manual
+promotion to staging and production.
 
 The development site may set `temple_inventory_environment` in its site config
 to `development`, `sample`, `staging` or `production` for runtime branding. If
@@ -214,6 +211,3 @@ hostname -I | awk '{print $1}'   # changes after each WSL restart
 A plain-HTTP IP address is not a secure context, so PWA install, the service worker
 and the camera scanner do not work there. Run `docker compose -f dev/compose.yaml
 up -d` without the variable to go back to loopback-only.
-
-To test PWA install against a real HTTPS site without any of this, use the sample
-deployment at <https://sample.kufang.online/inventory>.

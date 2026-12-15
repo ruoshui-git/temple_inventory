@@ -10,7 +10,6 @@ cd "$root" || die "missing $root"
 [[ -f ENVIRONMENT && ! -L ENVIRONMENT ]] || die "missing ENVIRONMENT marker"
 ENVIRONMENT=$(cat ENVIRONMENT)
 case "$ENVIRONMENT" in
-	sample) expected_site=sample.kufang.online ;;
 	staging) expected_site=staging.kufang.online ;;
 	production) expected_site=kufang.org ;;
 	*) die "unknown ENVIRONMENT marker" ;;
@@ -83,25 +82,6 @@ site_policy() {
 		bench_with "$image" --site "$SITE_NAME" disable-scheduler
 	fi
 }
-# Sample is a public demo: the full sample set, with every login matching the
-# development site. Rewrites credentials.txt for the seeded users.
-seed_sample() {
-	(
-	local image=$1 users logins cleanup
-	printf -v cleanup 'bench_with %q --site %q set-config temple_inventory_sample_site 0 || true' "$image" "$SITE_NAME"
-	# shellcheck disable=SC2064 # Bind the quoted image and site at registration.
-	trap "$cleanup" EXIT
-	bench_with "$image" --site "$SITE_NAME" set-config temple_inventory_sample_site 1
-	bench_with "$image" --site "$SITE_NAME" execute temple_inventory.sample_install.prepare_development_sample_site \
-		--kwargs '{"data": "full"}'
-	# The full installer sets every seeded account's password before returning.
-	users=$(bench_with "$image" --site "$SITE_NAME" execute frappe.get_all --args '["User"]' \
-		--kwargs '{"filters": {"name": ["like", "%@example.com"]}, "pluck": "name"}')
-	logins=$(python3 -c 'import json, sys; print("\n".join(f"{user} admin" for user in json.loads(sys.argv[1])))' "$users")
-	printf '# %s logins, seeded %s\nAdministrator admin\n%s\n' "$SITE_NAME" "$(date -u +%FT%TZ)" "$logins" >credentials.txt
-	chmod 600 credentials.txt
-	)
-}
 healthy() {
 	local image=$1 running
 	for _ in $(seq 1 36); do
@@ -126,7 +106,7 @@ prune_images() (
 	local exclusions=(-e "$current" -e "$previous")
 	flock -x 8 || return $?
 	# Preserve rollback and in-flight promotion images across all local environments.
-	for environment in sample staging production; do
+	for environment in staging production; do
 		state_dir=$root/../$environment/state
 		for record in current previous; do
 			image=$(cat "$state_dir/$record" 2>/dev/null || true)

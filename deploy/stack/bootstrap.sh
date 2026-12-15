@@ -11,14 +11,8 @@ lock
 [[ ! -s state/current ]] || die "already bootstrapped"
 [[ ! -e credentials.txt ]] || die "credentials.txt exists; inspect the earlier bootstrap before retrying"
 site() { bench_with "$image" --site "$SITE_NAME" "$@"; }
-# Sample is a public demo whose logins match the development site; staging and
-# production take the operator's Administrator password from their .env.
-if [[ $ENVIRONMENT == sample ]]; then
-	admin_password="admin"
-else
-	admin_password=${ADMIN_PASSWORD:-}
-	[[ -n $admin_password ]] || die "ADMIN_PASSWORD is empty in .env"
-fi
+admin_password=${ADMIN_PASSWORD:-}
+[[ -n $admin_password ]] || die "ADMIN_PASSWORD is empty in .env"
 
 if [[ $ENVIRONMENT == staging ]]; then
 	# Restore with the image recorded in the backup to avoid schema downgrades.
@@ -43,7 +37,6 @@ site_policy "$image"
 maintenance "$image" on
 
 case $ENVIRONMENT in
-	sample) seed_sample "$image" ;;
 	staging)
 		restore_host_backup "$backup_dir" "$image"
 		site set-password Administrator "$admin_password"

@@ -1,18 +1,11 @@
 name: CI
 
-# Runs on every branch push except main; the Sample workflow calls it for main so
-# a main commit is tested once before its image can be released and deployed.
+# Runs on every branch push except main. The release workflow calls it to
+# test each main commit before tagging its image.
 on:
   push:
     branches-ignore: [main]
   workflow_call:
-    inputs:
-      capture_sample_seed:
-        type: boolean
-        default: false
-    outputs:
-      seed_artifact:
-        value: ${{ jobs.backend.outputs.seed_artifact }}
   workflow_dispatch:
 
 permissions:
@@ -52,7 +45,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm type-check
       - run: pnpm test
-      # vite build needs a bench layout; the image build in sample.yml runs it.
+      # vite build needs a bench layout; the image build in release.yml runs it.
 
   browser:
     runs-on: ubuntu-latest
@@ -100,8 +93,6 @@ jobs:
           retention-days: 7
 
   backend:
-    outputs:
-      seed_artifact: ${{ steps.seed-upload.outcome == 'success' && steps.seed-name.outputs.name || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -206,29 +197,6 @@ jobs:
             seed_day=$($snapshot portable seed ci.localhost)
             echo "day=$seed_day" >>"$GITHUB_OUTPUT"
           fi
-      - name: Capture clean portable seed before native tests
-        id: seed-bundle
-        if: inputs.capture_sample_seed && steps.seed.outputs.day != ''
-        continue-on-error: true
-        working-directory: /home/runner/frappe-bench
-        env:
-          SEED_DAY: ${{ steps.seed.outputs.day }}
-        run: |
-          apps/temple_inventory/scripts/sample-snapshot portable save ci.localhost "$RUNNER_TEMP/sample-seed" "$SEED_DAY"
-      - name: Name this attempt's seed artifact
-        id: seed-name
-        if: steps.seed-bundle.outcome == 'success'
-        run: echo "name=sample-seed-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        id: seed-upload
-        if: steps.seed-bundle.outcome == 'success'
-        continue-on-error: true
-        with:
-          name: ${{ steps.seed-name.outputs.name }}
-          path: ${{ runner.temp }}/sample-seed/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 2
       - name: Save the Bench test snapshot
         id: snapshot-save
         if: steps.seed.outputs.day != ''

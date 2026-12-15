@@ -80,7 +80,7 @@ See [docs/agents/validation.md](docs/agents/validation.md) for snapshots/reset r
 
 ## Git and deploy
 
-`main` is trunk; use short `feature/<topic>` / `fix/<topic>` branches from `origin/main`, rebase/fast-forward and use Conventional Commits with a why-body. Pushes to `main` deploy sample; staging promotes after refresh; production is manual/approval-gated. No VPS, GitHub settings, DNS or email actions without approval. See [deploy/README.md](deploy/README.md).
+`main` is trunk; use short `feature/<topic>` / `fix/<topic>` branches from `origin/main`, rebase/fast-forward and use Conventional Commits with a why-body. Pushes to `main` publish a tested image; staging refresh and promotion are manual; production is approval-gated. No VPS, GitHub settings, DNS or email actions without approval. See [deploy/README.md](deploy/README.md).
 
 ## Local development authorization
 

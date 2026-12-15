@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { openNativeRoute } from "./fixtures/nativeRoute";
 
 // Real logins for the four role presets against a live site: no response is mocked.
-// Also the Sample smoke: NATIVE_BASE_URL=https://sample.kufang.online.
 // ROLE_SHOTS_DIR saves every reviewed page at 1440, 1024 and 390.
 const password = process.env.NATIVE_ROLE_PASSWORD || "admin";
 const shots = process.env.ROLE_SHOTS_DIR;

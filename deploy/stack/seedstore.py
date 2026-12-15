@@ -41,7 +41,7 @@ EXCLUDED = (
 	"setup/costumes-data/images",
 	"setup/sample_images",
 )
-SAMPLE_SITES = ("ci.localhost", "sample.kufang.online")
+SAMPLE_SITE = "ci.localhost"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 TAG = re.compile(r"[A-Za-z0-9._/-]{1,128}")
 SQL_CLIENT_COMMAND = re.compile(
@@ -323,7 +323,7 @@ def verify(directory, expected=None, *, remote=False, restore_volume=None):
 		or not DIGEST.fullmatch(manifest["key"])
 		or manifest["seed_args"] != SEED_ARGS
 		or manifest["zone"] != ZONE.key
-		or manifest["site"] not in (("ci.localhost",) if remote else SAMPLE_SITES)
+		or manifest["site"] != SAMPLE_SITE
 		or not re.fullmatch(
 			r"\d+\.\d+\.\d+[-+A-Za-z0-9._~]*MariaDB[-+A-Za-z0-9._~]*", manifest["mariadb"], re.I
 		)
@@ -482,7 +482,7 @@ def verify_credential_fields(db):
 def site_checks(site, mode):
 	import frappe
 
-	if site not in SAMPLE_SITES:
+	if site != SAMPLE_SITE:
 		raise ValueError("unsupported portable sample site")
 	# Bench commands execute inside sites, which Frappe also uses to resolve ../logs.
 	os.chdir("sites")

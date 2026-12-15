@@ -125,7 +125,7 @@ portable() {
 
 portable_seed() {
 	local site=$1
-	[[ $site == ci.localhost || $site == sample.kufang.online ]] || usage
+	[[ $site == ci.localhost ]] || usage
 	bench --site "$site" execute temple_inventory.sample_install.prepare_development_sample_site \
 		--kwargs '{"data": "full"}' | env/bin/python -c '
 import json

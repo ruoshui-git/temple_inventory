@@ -82,7 +82,7 @@ def assert_development_site(allow_non_developer=0):
 	"""Reject destructive sample operations unless explicitly overridden.
 
 	Only development.localhost, or a disposable site whose site config sets
-	``temple_inventory_sample_site`` (CI and the public sample site), accepts them.
+	``temple_inventory_sample_site`` (for example, CI), accepts them.
 	That opt-in is the operator's explicit override, so it also waives developer_mode.
 	"""
 	sample_site = cint(frappe.conf.get("temple_inventory_sample_site"))

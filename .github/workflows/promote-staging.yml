@@ -1,11 +1,11 @@
 name: Promote staging
 
-# Promote the image sample already runs; no image is rebuilt here.
+# Promote a released image by immutable digest.
 on:
   workflow_dispatch:
     inputs:
       digest:
-        description: "Full ghcr.io digest reference (blank uses sample's current image)"
+        description: "Full ghcr.io digest reference (blank uses the latest tested release)"
         required: false
         type: string
 
@@ -24,7 +24,7 @@ jobs:
       name: staging
       url: https://staging.kufang.online
     steps:
-      - name: Refresh production data and deploy the sample image
+      - name: Refresh production data and deploy the release image
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
@@ -42,8 +42,9 @@ jobs:
           }
           image=$REQUESTED_DIGEST
           if [[ -z "$image" ]]; then
-            status=$(remote sample status)
-            image=$(awk '$1 == "current:" && NF == 2 {print $2}' <<<"$status")
+            registry_image=ghcr.io/ruoshui-git/temple_inventory
+            digest=$(docker buildx imagetools inspect --format '{{ .Manifest.Digest }}' "$registry_image:main")
+            image="$registry_image@$digest"
           fi
           if [[ ! "$image" =~ ^ghcr\.io/ruoshui-git/temple_inventory@sha256:[0-9a-f]{64}$ ]]; then
             echo 'Expected one immutable ghcr.io/ruoshui-git/temple_inventory digest.' >&2

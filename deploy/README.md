@@ -1,17 +1,15 @@
 # Deployment
 
-Images are built once per main commit by `.github/workflows/sample.yml`, after
-`ci.yml` passes. All environments run the same immutable
+`.github/workflows/release.yml` builds and tests each main commit in parallel.
+It tags the tested image after CI passes. Staging and production use the same immutable
 `ghcr.io/ruoshui-git/temple_inventory@sha256:<64 lowercase hex characters>`.
 Tags are for discovery; deployments and recovery use digests.
 
 | Environment | Host | Site | Trigger |
 |---|---|---|---|
-| sample | non-production, `40.160.91.166` | `https://sample.kufang.online` | every push to main |
-| staging | same non-production host, separate project | `https://staging.kufang.online` | manual refresh and promote |
+| staging | non-production VPS | `https://staging.kufang.online` | manual refresh and promote |
 | production | its own VPS | `https://kufang.org` | manual, staging verification, production approval |
 
-The non-production edge redirects `kufang.online` to sample with HTTP 302.
 Production redirects `www.kufang.org` to `https://kufang.org` with HTTP 301,
 preserving the path. Only production sends HSTS (one year, includeSubDomains).
 Its CSP permits Frappe Desk same-origin frames, and its referrer policy is
@@ -41,7 +39,7 @@ uses the same files from `deploy/stack/`, installed separately:
   <env>/{common,backup-common,deploy,bootstrap,backup,restore-drill}.sh
   <env>/backupstore.py               file manifest, archive rebuild and retention
   <env>/.env                        SITE_NAME, DB_ROOT_PASSWORD, ADMIN_PASSWORD; mode 0600
-  <env>/ENVIRONMENT                 exactly sample, staging or production
+  <env>/ENVIRONMENT                 exactly staging or production
   <env>/image.env                   IMAGE=<immutable digest>
   <env>/state/{current,previous,history,deploy.lock}
   staging/state/protected-images    candidate and recovery digests during promotion
@@ -52,10 +50,9 @@ uses the same files from `deploy/stack/`, installed separately:
   <env>/logs/backup.log
 ```
 
-The marker and exact site must agree before any Docker operation: sample →
-`sample.kufang.online`, staging → `staging.kufang.online`, production →
-`kufang.org`. Project names, routers and persistent volumes are environment
-specific. Existing `kufang-sample` volumes and state remain in use. Never run
+The marker and site must match before any Docker operation: staging uses
+`staging.kufang.online` and production uses `kufang.org`. Project names, routers
+and persistent volumes are environment specific. Never run
 `docker compose down -v`. Do not copy production SSH keys to non-production.
 Staging restores production data: restrict access to its host, backups and site
 accordingly, and use a B2 credential that can only read `production/` there.
@@ -89,12 +86,12 @@ Docker membership grants host-level control. **Docker-published ports bypass
 ufw**; only Traefik publishes ports 80 and 443. MariaDB, Redis and app services
 must remain unpublished. Review any pre-existing published containers first.
 
-Install sample and staging on non-production; install only production on the
-new production host. Repeat this block for the appropriate environment:
+Install staging on non-production and production on the production host.
+Repeat this block for the appropriate environment:
 
 ```sh
-ENV_NAME=sample                    # sample, staging or production
-SITE=sample.kufang.online          # staging.kufang.online or kufang.org
+ENV_NAME=staging                   # staging or production
+SITE=staging.kufang.online         # kufang.org for production
 sudo install -d -o kufang-deploy -g kufang-deploy -m 700 "/srv/kufang/$ENV_NAME"
 sudo install -o kufang-deploy -g kufang-deploy -m 755 \
   /tmp/ti-release/deploy/stack/*.sh "/srv/kufang/$ENV_NAME/"
@@ -106,13 +103,13 @@ set -eu
 cd "/srv/kufang/$ENV_NAME"
 umask 077
 printf '%s\n' "$ENV_NAME" >ENVIRONMENT
-# For a new environment only; preserve the existing sample .env/password.
+# Create .env only for a new environment.
 if [ ! -e .env ]; then
   password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
   printf 'SITE_NAME=%s\nDB_ROOT_PASSWORD=%s\n' "$SITE" "$password" >.env
 fi
 SETUP
-# Staging and production only: add the operator-chosen Administrator password.
+# Add the operator-chosen Administrator password.
 sudoedit -u kufang-deploy "/srv/kufang/$ENV_NAME/.env"   # ADMIN_PASSWORD=...
 ```
 
@@ -126,16 +123,6 @@ docker compose -f compose.yaml -f nonprod.yaml up -d
 # docker compose -f compose.yaml -f production.yaml up -d
 ```
 
-### Existing sample migration
-
-Preserve `/srv/kufang/sample/.env`, `ENVIRONMENT`, `image.env`, `state/` and
-`credentials.txt`. Install the replacement stack scripts and compose file into
-that directory; do not bootstrap it again. Keep edge `.env` and certificate
-volume. Install `nonprod.yaml` and recreate the edge using both files. The old
-forced command `/srv/kufang/sample/deploy.sh` still accepts `deploy IMAGE` and
-`status`, so the existing Sample workflow and key continue to work. Move to the
-dispatcher when ready; it also treats unprefixed `deploy`/`status` as sample.
-
 ### SSH keys and GitHub environments
 
 On an operator workstation, create a different key for each environment:
@@ -143,14 +130,14 @@ On an operator workstation, create a different key for each environment:
 ```sh
 mkdir -p credentials/deploy
 chmod 700 credentials/deploy
-for env_name in sample staging production; do
+for env_name in staging production; do
   ssh-keygen -t ed25519 -N '' -C "github-actions-$env_name" \
     -f "credentials/deploy/$env_name"
 done
 ```
 
 On each relevant host, install its public keys. The following adds one key;
-repeat with sample and staging on non-production and production on production.
+repeat with the production key on the production host.
 Replace the public key file with the one securely copied from the workstation:
 
 ```sh
@@ -163,7 +150,7 @@ sudo chown kufang-deploy:kufang-deploy /srv/kufang/.ssh/authorized_keys
 sudo chmod 600 /srv/kufang/.ssh/authorized_keys
 ```
 
-Create `sample`, `staging` and `production` GitHub environments in repository
+Create `staging` and `production` GitHub environments in repository
 Settings → Environments. Limit deployment branches to `main`. Set required
 reviewers for **production**, prevent self-approval, and disable administrator
 bypass according to the repository's approval policy. These settings are not
@@ -187,7 +174,7 @@ printf '%s' kufang-deploy | gh secret set "${PREFIX}_SSH_USER" --env "$ENV_NAME"
 
 The production verification job uses the **staging** environment and its
 `STAGING_*` secrets; the deployment job uses production's `PRODUCTION_*`
-secrets. Sample retains its existing `SAMPLE_*` names. Do not use `ssh-keyscan`
+secrets. Do not use `ssh-keyscan`
 output without independently verifying the fingerprint.
 
 ### Backup access and bootstrap
@@ -205,41 +192,17 @@ sudo -u kufang-deploy rclone rc --loopback operations/list \
   fs=b2:temple-inventory-backups remote=production opt='{"dirsOnly":true}'
 ```
 
-Use an image already built by Sample (make the GHCR package public so no pull
+Use an image published by the release workflow (make the GHCR package public so no pull
 credential is required). For **new sites only**, as `kufang-deploy`:
 
 ```sh
 IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:REPLACE_WITH_64_LOWERCASE_HEX
-/srv/kufang/sample/bootstrap.sh "$IMAGE"
 # On production, before staging can restore its first backup:
 /srv/kufang/production/bootstrap.sh "$IMAGE"
 /srv/kufang/production/backup.sh
 # On non-production, once a complete production backup exists:
 /srv/kufang/staging/bootstrap.sh "$IMAGE"
 ```
-
-Sample loads the full demo dataset and mutes email. Deploying a different
-image wipes visitor uploads and replaces the database. Sample first checks
-its verified local snapshot in `sites/.sample-snapshot`. On a cache miss it
-can pull `ghcr.io/ruoshui-git/temple_inventory-seed@sha256:<digest>` using
-the digest supplied by the Sample deploy job. The cache accepts locally seeded
-snapshots and snapshots promoted from digest-pinned pulls. The key commits
-to the backend source, shipped seed media, seed arguments and exact Frappe
-and ERPNext commits. The day is the seed's starting date in America/New_York.
-The host checks payload sizes and hashes, attachment archive paths, and SQL
-client commands and file operations. It rechecks free space after the rollback
-backup is written and checks the date again just before restore.
-Downloads go under the sample stack directory on disk, outside the host's
-RAM-backed `/tmp`. The previous site stays live during seed preflight.
-
-A missing, stale or invalid seed triggers a clean reinstall and local seed.
-A failed restore also wipes candidate attachments before that fallback. If the
-fallback fails, sample restores the previous image, database, files and site
-configuration from the pre-deploy backup. A successful deploy verifies
-the sample status, apps, time zone, demo accounts and representative files.
-It writes `credentials.txt` from the verified accounts and keeps a verified
-snapshot for same-day deploys. Sample's Administrator and demo accounts use
-the public password `admin`.
 
 Production opts into the
 installer only during initial setup, uses `data="empty"`, company `Org`, abbr
@@ -249,8 +212,6 @@ Staging and production set Administrator to `ADMIN_PASSWORD` from their `.env`
 (bootstrap refuses an empty value) and record it in `credentials.txt` (0600).
 Never commit that password: this repository is public.
 `sample_install.py` explicitly allows this opt-in without developer mode.
-Seeding sample data on a non-development site requires site config
-`temple_inventory_sample_site=1`; the bootstrap sets this opt-in for sample.
 Staging restores the latest complete production backup. It empties the site's
 `public/files` and `private/files` directories before restoring, so attachments
 deleted in production disappear from staging too. Staging mutes email, clears
@@ -291,18 +252,6 @@ local-only guard. `status` shows the `backup-reader-retained` and
 deduplicated backups. Staging uses the selected image's Compose file and keeps
 its installed promotion and backup scripts when that image predates
 `staging promote`.
-
-For the one-time seed digest rollout on the non-production host, install the
-reviewed sample entry point first, then the dispatcher. Verify that the final
-command prints `seed-digest: supported`.
-
-```sh
-sudo install -o kufang-deploy -g kufang-deploy -m 755 \
-  /tmp/ti-release/deploy/stack/deploy.sh /srv/kufang/sample/deploy.sh
-sudo install -o kufang-deploy -g kufang-deploy -m 755 \
-  /tmp/ti-release/deploy/stack/dispatch.sh /srv/kufang/bin/dispatch
-sudo -u kufang-deploy /srv/kufang/bin/dispatch sample status seed-digest
-```
 
 The dispatcher, edge compose YAML, production systemd units, and all `.env`
 files remain host-managed and are never installed automatically. Deploys print a
@@ -403,13 +352,11 @@ after commit, so names stay in sync; before that, relabels change only
 
 ## Promotion
 
-1. Push main after validation. Sample runs CI and pushes a candidate image by
-   digest in parallel. After CI passes, it checks that the commit is still at
-   main, adds the `sha-<sha>` and `main` tags to that digest, then queues the
-   sample deployment. The deploy job checks main again after the queue, deploys
-   the same digest and checks the public ping endpoint.
-2. Run `promote-staging.yml` from main. Its optional digest defaults to sample's
-   current digest, read through `sample status` on the non-production host. It
+1. Push main after validation. The release workflow runs CI and pushes a candidate
+   image by digest in parallel. After CI passes, it checks that the commit is
+   still at main and adds the `sha-<sha>` and `main` tags to that digest.
+2. Run `promote-staging.yml` from main. With a blank digest, the workflow resolves
+   the GHCR `main` tag to the latest tested image's immutable digest. It then
    runs `staging promote IMAGE`, which replaces staging data with the newest
    complete production B2 backup, migrates to the selected image and brings
    up web and worker services once under one deployment lock. The workflow
@@ -429,7 +376,6 @@ an operator's functional acceptance on staging.
 From an operator workstation with an appropriate forced-command key:
 
 ```sh
-ssh -i credentials/deploy/staging kufang-deploy@40.160.91.166 sample status
 ssh -i credentials/deploy/staging kufang-deploy@40.160.91.166 staging promote "$IMAGE"
 ssh -i credentials/deploy/staging kufang-deploy@40.160.91.166 staging refresh
 ssh -i credentials/deploy/staging kufang-deploy@40.160.91.166 staging deploy "$IMAGE"
@@ -540,8 +486,8 @@ the local set, with its own checksums, and reuse those local packs on later
 backups. Local pruning runs even if B2 retention or Bench cleanup fails. The
 writer puts temporary Bench copies in `sites/.host-backups/` and removes them
 after publication. Before each attempt, it prunes older failed copies and
-leftovers for the current timestamp from that directory. Sample and staging
-keep the two newest pre-deploy or pre-reinstall volume backups in
+leftovers for the current timestamp from that directory. Staging keeps
+the two newest pre-deploy or pre-reinstall volume backups in
 `sites/.deploy-backups/`. The next successful deploy, reinstall or promotion
 prunes older copies automatically. Capture skips Bench's partial dumps, and set
 validation rejects the partial-backup marker after decryption when needed.
@@ -551,26 +497,6 @@ promotion finish archive preparation before enabling maintenance or replacing
 attachments.
 Backup and retention results are logged to `/srv/kufang/<env>/logs/backup.log`
 and the nightly exit status is available in the systemd journal.
-
-### Sample seed package
-
-On a cold backend CI run, CI captures the clean seed before the tests run.
-It checks that the seed contains only the public demo password hashes and no
-integration credentials, and omits site configuration and the field encryption
-key. CI skips capture when these checks fail or the seed crossed midnight.
-The Sample workflow publishes the artifact from its own successful CI run on
-pushes to `main`. The same run passes the published OCI digest after the host
-confirms support for it. When publication is skipped or fails or the host has
-an older entry point or dispatcher, deployment proceeds with the image alone.
-
-Make the dedicated `temple_inventory-seed` GHCR package public after the first
-publish so the sample host can pull it anonymously. Manage this package
-separately from the application image. Restrict write access to the repository's
-main Sample workflow and approved package maintainers. The host authorizes the
-artifact through the digest supplied over the existing Sample SSH channel.
-Tags are used for retention. Keep tags from the last seven New York days and delete
-older and untagged versions manually through GitHub Packages. GitHub Actions
-retains the corresponding run artifacts for two days.
 
 ### Emergency local-only backup
 
@@ -584,6 +510,8 @@ environment. Deploy and reinstall ignore it, and nightly `backup.sh` rejects
 `BACKUP_LOCAL_ONLY=1`. Run a normal backup when B2 returns. It reconciles any
 recorded attempt, then publishes a fresh set with any content B2 still lacks.
 
+2026-12-15 — Retired the public Frappe deployment. Main publishes tested images and staging resolves its default digest from GHCR.
+
 2026-11-26 — Added archive validation, encrypted upload recovery, local-only backups, and timestamped B2 restores.
 
 2026-11-26 — Restricted local-only backups to operators, isolated temporary backups, and fixed the drill's restore target.
@@ -596,9 +524,9 @@ recorded attempt, then publishes a fresh set with any content B2 still lacks.
 
 2026-11-26 — Rejected partial dumps before restore, cleared stale scratch before rebuilding archives, and protected both promotion images from concurrent pruning.
 
-2026-11-26 — Reused digest-pinned CI seed bundles from GHCR for cold sample deploys.
+2026-11-26 — Reused digest-pinned CI seed bundles from GHCR for cold deploys of the former public demo.
 
-2026-11-26 — Added a Sample host capability probe, blocked more SQL file operations and export credentials, and preserved newly generated rollback keys.
+2026-11-26 — Added a seed capability probe for the former public demo, blocked more SQL file operations and export credentials, and preserved newly generated rollback keys.
 
 ### B2 transaction and transfer budget
 
@@ -674,9 +602,9 @@ BACKUP_AGE_IDENTITY=/run/secrets/backup-age-identity \
 ```
 
 The drill checks `frappe.ping`, nonzero Item, Stock Ledger Entry and User row
-counts, and the `Org` company for sample and production sets. Run it regularly
-and retain the summary with the backup review. For sample or staging backups, run the command
-from that environment's stack directory.
+counts, and the `Org` company for production sets. Run it regularly and retain
+the summary with the backup review. Run the command from the stack directory
+for the environment that produced the backup.
 
 ### Recover a chosen production backup from B2
 
@@ -726,9 +654,8 @@ BACKUP_DIR=/srv/kufang/production/backups/REPLACE_WITH_UTC_TIMESTAMP
 ./deploy.sh status
 ```
 
-Restores overwrite the target database and files. Do not restore a production
-set into sample. Every deploy and restore writes the site's
-`temple_inventory_environment` setting (`sample`, `staging` or `production`)
+Restores overwrite the target database and files. Every deploy and restore
+writes the site's `temple_inventory_environment` setting (`staging` or `production`)
 after restore, along with the environment-specific hostname and mail/scheduler
 policy. Restore imports only the source site's `encryption_key` from
 `site_config.json`; the runtime branding setting is never copied from backup.
@@ -743,8 +670,7 @@ actual backups regularly; Compose and offline guard tests cannot prove database 
 
 Deployments validate and pull the exact digest, back up the site, enable
 maintenance mode, stop workers/scheduler and stop the old backend/websocket,
-migrate with the new image (Sample
-reinstalls and reseeds instead), recreate
+migrate with the new image, recreate
 services and check the image, Traefik HTTPS ping (using `curl --resolve`) and a
 database query. During the backend stop, the frontend serves a static 502/503
 page reading 系统维护中，请稍后再试. When the backend is up with maintenance
@@ -752,11 +678,10 @@ enabled, visitors see the app's Chinese 系统正在更新 page
 (`temple_inventory/maintenance.py`), which retries every 30 seconds.
 Only a healthy deployment records a successful history entry.
 Images are pruned while retaining current and previous images and active
-promotion images across local environments. Install the updated `common.sh`
-on both sample and staging so sample pruning reads staging's image protection.
+promotion images across local environments.
 Persistent volumes are never pruned.
 
-Sample and staging retain volume pre-deployment backups. Failures after
+Staging retains volume pre-deployment backups. Failures after
 migration or reinstall starts restore the backup with the previous image automatically,
 check recovery health and exit nonzero so CI still reports the failed deploy.
 Staging promotion uses the downloaded production set and its recorded image
@@ -820,7 +745,7 @@ The helper manages only `(type, name)` pairs present in the file: stale values
 for those pairs are deleted, new values are added, and all other pairs remain
 untouched. `plan` reads DNS but never mutates it. `apply` requires `--yes` and
 is not transactional; rerun plan after a partial API failure. The online file
-manages apex/sample/staging A and AAAA records, leaving its Resend records
+manages the apex, staging and Laravel demo records, leaving its Resend records
 unmanaged. The org file includes www, Let's Encrypt CAA, Resend DKIM/send/rsend,
 and monitoring DMARC (`p=none`). Verify DNS resolution and certificates after
 an authorized apply; the offline tests use fake transport only.

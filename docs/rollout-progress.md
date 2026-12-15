@@ -1,6 +1,6 @@
 # Rollout progress
 
-Tracks the four-phase rollout. Status words are used strictly: Implemented (code exists), Tested (suites passed), Committed, Deployed (Sample runs that commit), Verified (real-login smoke passed on Sample).
+Historical record of the four-phase rollout. The Frappe demo has since been retired. Status words are used strictly: Implemented (code exists), Tested (suites passed), Committed, Deployed (Sample ran that commit), Verified (real-login smoke passed on Sample).
 
 | Phase | Implemented | Tested | Committed | Deployed | Verified |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Tracks the four-phase rollout. Status words are used strictly: Implemented (code
 
 **Visual review.** 240 real-login screenshots: four accounts at 1440, 1024 and 390 across every reviewed page (`notes/evidence/2026-11-07-roles/`, gitignored).
 
-**Deployment.** Commit `a89f326`, Sample run 42363216839, image `sha256:a2b788d5f97f7b2e1c4d1b70dda598a45455c88a5de1e1b56c0c5bff39241484`, full reinstall and reseed. Smoke against sample.kufang.online with the committed spec: 15 of 15, covering all accounts, refused direct API calls, Operator submit with Manager cancel, Viewer export and the no-access page.
+**Deployment.** Commit `a89f326`, Sample run 42363216839, image `sha256:a2b788d5f97f7b2e1c4d1b70dda598a45455c88a5de1e1b56c0c5bff39241484`, full reinstall and reseed. Smoke against the former Frappe demo with the committed spec: 15 of 15, covering all accounts, refused direct API calls, Operator submit with Manager cancel, Viewer export and the no-access page.
 
 **Risks.** Operators cannot delete autosaved drafts, by design, so drafts can accumulate until a Manager clears them. Nothing reached staging or production; the patch that moves System Managers to Inventory Administrator has run only on development, not on a site with real accounts.
 
@@ -58,7 +58,7 @@ Tracks the four-phase rollout. Status words are used strictly: Implemented (code
 
 **Visual review.** Real-data draft, submitted and read views at 1440, 1024 and 390 (`notes/evidence/2026-11-07-opening/`, gitignored).
 
-**Deployment.** Commit `0cdd812`, Sample run 42388149090, image `sha256:8804f1d87da7da10d7d99cb37a229c0a659122d4375780131d2e3afa5679b368`, full reinstall and reseed. The first CI attempt failed on one test, a 30-second Chromium launch timeout in the PDF screenshot helper; rerunning the failed job passed with no code change. Smoke against sample.kufang.online with the committed spec: 14 of 14, including a Manager creating and submitting Opening Stock over HTTP and the Operator refused.
+**Deployment.** Commit `0cdd812`, Sample run 42388149090, image `sha256:8804f1d87da7da10d7d99cb37a229c0a659122d4375780131d2e3afa5679b368`, full reinstall and reseed. The first CI attempt failed on one test, a 30-second Chromium launch timeout in the PDF screenshot helper; rerunning the failed job passed with no code change. Smoke against the former Frappe demo with the committed spec: 14 of 14, including a Manager creating and submitting Opening Stock over HTTP and the Operator refused.
 
 **Risks.** Item × location eligibility ignores dates by design, so stock received through 入库 before a location's opening must be corrected with 盘点调整.
 
@@ -80,7 +80,7 @@ Tracks the four-phase rollout. Status words are used strictly: Implemented (code
 
 **Visual review.** Real-data start, preview, before/after, confirm and result at 1440 and preview at 390 (`notes/evidence/2026-11-07-imports/`, gitignored).
 
-**Deployment.** Commit `dcbf956`, Sample run 42399028934, image `sha256:6c83a9ee28592304b4fd8dfea65f765acd116c73124f0a91f3cc70092ed114f2`, full reinstall and reseed, CI passed first time. Smoke against sample.kufang.online with the committed spec: 16 of 16, including a Manager importing a workbook over HTTP and Viewer and Operator refused at the page and the API.
+**Deployment.** Commit `dcbf956`, Sample run 42399028934, image `sha256:6c83a9ee28592304b4fd8dfea65f765acd116c73124f0a91f3cc70092ed114f2`, full reinstall and reseed, CI passed first time. Smoke against the former Frappe demo with the committed spec: 16 of 16, including a Manager importing a workbook over HTTP and Viewer and Operator refused at the page and the API.
 
 **Limits.** 5 MB, 5,000 rows. Images are not imported. The concurrency proof is ordering-based: no test runs a second connection during a job.
 
@@ -102,7 +102,7 @@ Tracks the four-phase rollout. Status words are used strictly: Implemented (code
 
 **Visual review.** Real-data start, preview, confirm, result and resulting document at 1440, and preview at 390 (`notes/evidence/2026-11-07-opening-import/`, gitignored).
 
-**Deployment.** Commit `6a0a1c3`, Sample run 42419201852, image `sha256:085a2b9725d7c0c3ab21f8bb5951706790e3be5bcfa6f31699daaa5d3876291e`, full reinstall and reseed. The first CI attempt failed one browser test, `sticky-table.spec.ts` "phone: clicking a stuck category collapses it", which predates this rollout and covers code Phase 4 does not touch; rerunning the failed job passed with no change. On sample.kufang.online: the committed smoke passed 16 of 16, and a Manager imported Opening Stock through the browser wizard, producing one native document with three lines across two locations at the declared 00:00:01. That flow is now `frontend/tests/browser/native-server/opening-import.spec.ts`.
+**Deployment.** Commit `6a0a1c3`, Sample run 42419201852, image `sha256:085a2b9725d7c0c3ab21f8bb5951706790e3be5bcfa6f31699daaa5d3876291e`, full reinstall and reseed. The first CI attempt failed one browser test, `sticky-table.spec.ts` "phone: clicking a stuck category collapses it", which predates this rollout and covers code Phase 4 does not touch; rerunning the failed job passed with no change. On the former Frappe demo, the committed smoke passed 16 of 16, and a Manager imported Opening Stock through the browser wizard, producing one native document with three lines across two locations at the declared 00:00:01. That flow is now `frontend/tests/browser/native-server/opening-import.spec.ts`.
 
 **Limits.** Writes to the import's locations wait while it submits.
 

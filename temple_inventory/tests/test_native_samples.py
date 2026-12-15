@@ -31,7 +31,7 @@ from temple_inventory.tests.test_native_documents import NativeDocumentTests
 
 class SampleMediaTests(unittest.TestCase):
 	def test_sample_operations_require_development_site_or_explicit_sample_opt_in(self):
-		# The public sample site runs without developer_mode; its opt-in is the override.
+		# An explicit site opt-in allows seeding with developer_mode disabled.
 		conf = frappe._dict()
 		with (
 			patch.object(frappe.local, "site", "inventory.example.org"),

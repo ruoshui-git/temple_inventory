@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-# Offline fault injection for the production/manual and sample/automatic policies.
+# Offline fault injection for the production/manual and staging/automatic policies.
 source_dir=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
@@ -115,7 +115,7 @@ for FAIL_SCENARIO in backup migrate recreate health recovery; do
 	export FAIL_SCENARIO
 	environment=production
 	site=kufang.org
-	if [[ $FAIL_SCENARIO == recovery ]]; then environment=sample; site=sample.kufang.online; fi
+	if [[ $FAIL_SCENARIO == recovery ]]; then environment=staging; site=staging.kufang.online; fi
 	dir=$test_root/$environment
 	rm -rf -- "$dir"
 	mkdir -p "$dir/state"
@@ -228,12 +228,12 @@ grep -q './deploy.sh restore ' "$test_root/output"
 # Extracted files and Compose must pass validation before any installed stack file changes.
 for FAIL_SCENARIO in stack_syntax stack_helper stack_python compose_reject; do
 	export FAIL_SCENARIO
-	dir=$test_root/sample
+	dir=$test_root/staging
 	rm -rf -- "$dir"
 	mkdir -p "$dir/state"
 	cp "$source_dir/"*.sh "$source_dir/compose.yaml" "$source_dir/backupstore.py" "$dir/"
-	printf 'sample\n' >"$dir/ENVIRONMENT"
-	printf 'SITE_NAME=sample.kufang.online\nDB_ROOT_PASSWORD=dummy\n' >"$dir/.env"
+	printf 'staging\n' >"$dir/ENVIRONMENT"
+	printf 'SITE_NAME=staging.kufang.online\nDB_ROOT_PASSWORD=dummy\n' >"$dir/.env"
 	printf 'IMAGE=%s\n' "$OLD_IMAGE" >"$dir/image.env"
 	printf '%s\n' "$OLD_IMAGE" >"$dir/state/current"
 	before=$(sha256sum "$dir"/{common.sh,backup-common.sh,deploy.sh,backup.sh,bootstrap.sh,compose.yaml,backupstore.py})

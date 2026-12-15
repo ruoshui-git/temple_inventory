@@ -4,13 +4,13 @@ set -Eeuo pipefail
 source_dir=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
-mkdir -p "$test_root/sample/state" "$test_root/bin" "$test_root/plain" "$test_root/encrypted"
-cp "$source_dir/"*.sh "$source_dir/backupstore.py" "$test_root/sample/"
-printf 'sample\n' >"$test_root/sample/ENVIRONMENT"
-printf 'SITE_NAME=sample.kufang.online\nDB_ROOT_PASSWORD=dummy\n' >"$test_root/sample/.env"
+mkdir -p "$test_root/production/state" "$test_root/bin" "$test_root/plain" "$test_root/encrypted"
+cp "$source_dir/"*.sh "$source_dir/backupstore.py" "$test_root/production/"
+printf 'production\n' >"$test_root/production/ENVIRONMENT"
+printf 'SITE_NAME=kufang.org\nDB_ROOT_PASSWORD=dummy\n' >"$test_root/production/.env"
 image=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 8)
-printf '%s\n' "$image" >"$test_root/sample/state/current"
-printf 'IMAGE=%s\n' "$image" >"$test_root/sample/image.env"
+printf '%s\n' "$image" >"$test_root/production/state/current"
+printf 'IMAGE=%s\n' "$image" >"$test_root/production/image.env"
 printf '%s\n' '-- fixture database' | gzip >"$test_root/plain/database.sql.gz"
 for name in public-files.tgz private-files.tgz site_config.json image.txt; do
 	printf 'fixture-%s\n' "$name" >"$test_root/plain/$name"
@@ -19,7 +19,7 @@ printf '%s\n' "$image" >"$test_root/plain/image.txt"
 (cd "$test_root/plain" && sha256sum database.sql.gz public-files.tgz private-files.tgz site_config.json image.txt >SHA256SUMS)
 cp "$test_root/plain/"* "$test_root/encrypted/"
 printf 'offline-key\n' >"$test_root/identity"
-source "$test_root/sample/common.sh"
+source "$test_root/production/common.sh"
 source "$root/backup-common.sh"
 age() {
 	local decrypt=0 input="" output="" arg
@@ -97,7 +97,7 @@ esac
 STUB
 chmod +x "$test_root/bin/docker"
 export DRILL_TEST_ROOT=$test_root PATH="$test_root/bin:$PATH"
-if DRILL_FAIL_STARTUP=1 bash "$test_root/sample/restore-drill.sh" "$test_root/plain" >"$test_root/drill-output" 2>&1; then
+if DRILL_FAIL_STARTUP=1 bash "$test_root/production/restore-drill.sh" "$test_root/plain" >"$test_root/drill-output" 2>&1; then
 	echo 'FAIL: restore drill unexpectedly continued after scratch startup failure' >&2
 	exit 1
 fi
@@ -108,7 +108,7 @@ printf 'PASS: plaintext/encrypted backup sets, decrypt-before-checksum verificat
 test_restore_drill_targets_disposable_site() {
 	local site
 	: >"$test_root/docker-calls"
-	bash "$test_root/sample/restore-drill.sh" "$test_root/plain" >"$test_root/drill-output" 2>&1
+	bash "$test_root/production/restore-drill.sh" "$test_root/plain" >"$test_root/drill-output" 2>&1
 	site=$(sed -n 's/^  site: //p' "$test_root/drill-output")
 	[[ $site =~ ^drill-[0-9a-f]{12}\.localhost$ ]]
 	grep -Fq -- "bench new-site $site " "$test_root/docker-calls"
@@ -120,7 +120,7 @@ test_restore_drill_targets_disposable_site() {
 	grep -Fq -- "bench --site $site set-maintenance-mode on" "$test_root/docker-calls"
 	grep -Fq -- "bench --site $site set-config host_name https://$site" "$test_root/docker-calls"
 	grep -Fq -- "bench --site $site execute frappe.ping" "$test_root/docker-calls"
-	if grep -Eq -- '(--site sample\.kufang\.online |^SITE_NAME=sample\.kufang\.online compose)' "$test_root/docker-calls"; then
+	if grep -Eq -- '(--site kufang\.org |^SITE_NAME=kufang\.org compose)' "$test_root/docker-calls"; then
 		echo 'restore drill used the live site name in its scratch project' >&2
 		exit 1
 	fi

@@ -8,8 +8,6 @@ mkdir -p "$test_root/bin" "$test_root/staging/state" "$test_root/fixture" "$test
 cp "$source_dir/"*.sh "$source_dir/backupstore.py" "$test_root/staging/"
 export LIFECYCLE_ROOT=$test_root
 TEST_IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 1)
-export SEED_KEY
-SEED_KEY=$(printf '%064d' 7)
 export TEST_IMAGE
 printf 'staging\n' >"$test_root/staging/ENVIRONMENT"
 printf 'SITE_NAME=staging.kufang.online\nDB_ROOT_PASSWORD=dummy\nADMIN_PASSWORD=fixture-admin\n' >"$test_root/staging/.env"
@@ -38,29 +36,7 @@ if [[ $* == *' config -q' ]]; then exit 0; fi
 case "$1" in
 	create) printf 'fixture-%s\n' "${2##*:}" ;;
 	rm) ;;
-	run)
-		case " $* " in
-			*' resolve ghcr.io/ruoshui-git/temple_inventory-seed:'*)
-				[[ ${SEED_MODE:-missing} != missing ]] || exit 1
-				printf 'sha256:%064d\n' 8
-				;;
-			*' manifest fetch ghcr.io/ruoshui-git/temple_inventory-seed@sha256:'*)
-				[[ ${SEED_MODE:-missing} != missing ]] || exit 1
-				printf '{}\n'
-				;;
-			*' pull ghcr.io/ruoshui-git/temple_inventory-seed@sha256:'*)
-				for arg; do
-					if [[ $arg == *:/bundle ]]; then
-						cp "$LIFECYCLE_ROOT/fixture/"{database.sql.gz,public-files.tgz,private-files.tgz} "${arg%:/bundle}/"
-						printf '{}\n' >"${arg%:/bundle}/manifest.json"
-					fi
-				done
-				printf 'Pulled seed fixture\n'
-				;;
-		esac
-		exit 0
-		;;
-	images) if [[ -n ${PRUNE_SAMPLE_IMAGE:-} ]]; then cat "$LIFECYCLE_ROOT/local-images"; fi ;;
+	images) if [[ -n ${PRUNE_PRODUCTION_IMAGE:-} ]]; then cat "$LIFECYCLE_ROOT/local-images"; fi ;;
 	rmi)
 		shift
 		printf '%s\n' "$@" >>"$LIFECYCLE_ROOT/pruned-$ENVIRONMENT"
@@ -118,46 +94,22 @@ case " $* " in
 		touch "$volume/sites/$SITE_NAME/"{public,private}/files/restored
 		;;
 	*' migrate '*)
-		if [[ $ENVIRONMENT == staging && -n ${PRUNE_SAMPLE_IMAGE:-} ]]; then
-			TEST_IMAGE=$PRUNE_SAMPLE_IMAGE bash "$LIFECYCLE_ROOT/sample/deploy.sh" deploy "$PRUNE_SAMPLE_IMAGE"
+		if [[ $ENVIRONMENT == staging && -n ${PRUNE_PRODUCTION_IMAGE:-} ]]; then
+			bash -c 'source "$1/common.sh"; prune_images "$2" "$2"' \
+				_ "$LIFECYCLE_ROOT/production" "$PRUNE_PRODUCTION_IMAGE"
 		fi
 		if [[ ${FAIL_MIGRATE:-} == 1 ]]; then
 			touch "$LIFECYCLE_ROOT/migrate-failed"
 			exit 42
 		fi
 		;;
+	*' backup --with-files --compress --backup-path '*)
+		backup=${!#}
+		mkdir -p "$volume/sites${backup#/home/frappe/frappe-bench/sites}"
+		;;
 	*' exec -T backend bash -c '*'.deploy-backups'*)
 		cd "$volume"
 		bash -c "${!#}"
-		;;
-	*' backup --with-files --compress --backup-path '*)
-		if [[ $ENVIRONMENT == sample ]]; then
-			backup=${!#}
-			backup=$volume/sites${backup#/home/frappe/frappe-bench/sites}
-			mkdir -p "$backup"
-			site_config=$volume/sites/$SITE_NAME/site_config.json
-			if [[ ${SEED_MODE:-} == fail_seed_encrypted ]]; then
-				touch "$backup/fixture-"{database-enc.sql.gz,files-enc.tgz,private-files-enc.tgz}
-				cp "$site_config" "$backup/fixture-site_config_backup-enc.json"
-				# Bench generates this key after writing its own config backup.
-				printf '{"db_name":"preserved","encryption_key":"old","backup_encryption_key":"generated"}\n' >"$site_config"
-			else
-				touch "$backup/fixture-"{database.sql.gz,files.tgz,private-files.tgz}
-				cp "$site_config" "$backup/fixture-site_config_backup.json"
-			fi
-			touch "$LIFECYCLE_ROOT/sample-backup-written"
-			if [[ ${SEED_MODE:-} == invalid ]]; then
-				if compgen -G "$LIFECYCLE_ROOT/sample/.sample-seed.*" >/dev/null; then
-					echo 'rejected seed scratch survived until backup' >&2
-					exit 85
-				fi
-			fi
-		fi
-		;;
-	*' exec -T backend install -m 600 '*'/rollback-site-config.json '*)
-		[[ -e $LIFECYCLE_ROOT/sample-backup-written ]]
-		target=${!#}
-		install -m 600 "$volume/${@: -2:1}" "$volume/sites${target#/home/frappe/frappe-bench/sites}"
 		;;
 	*' cp backend:'*)
 		destination=${!#}
@@ -168,111 +120,10 @@ case " $* " in
 			*) printf 'fixture\n' >"$destination" ;;
 		esac
 		;;
-	*' inspect '*)
-		if [[ -f $LIFECYCLE_ROOT/sample-recovered ]]; then
-			cat "$LIFECYCLE_ROOT/sample/state/current"
-		else
-			printf '%s\n' "$TEST_IMAGE"
-		fi
-		;;
+	*' inspect '*) printf '%s\n' "$TEST_IMAGE" ;;
 	*' ps -q backend '*) printf 'fixture-backend\n' ;;
 	*'SELECT COUNT(*) FROM '*) printf '[[0]]\n' ;;
-	*' frappe.get_all '*) cat "$LIFECYCLE_ROOT/demo-users.json" ;;
-	*' portable lookup '*)
-		day=$(TZ=America/New_York date +%F)
-		printf '{"key":"%s","tag":"v1-%s-%s","day":"%s","zone":"America/New_York"}\n' "$SEED_KEY" "$SEED_KEY" "$day" "$day"
-		;;
-	*' portable verify /home/frappe/frappe-bench/sites/.sample-snapshot/'*)
-		[[ ${SEED_MODE:-missing} == warm ]] || exit 1
-		printf '4096\n'
-		;;
-	*' portable verify /sample-seed '*)
-		[[ ${SEED_MODE:-missing} != invalid ]] || exit 1
-		printf '4096\n'
-		;;
-	*' portable headroom sites 4096 '*)
-		[[ ${!#} == 4096 ]]
-		[[ -e $LIFECYCLE_ROOT/sample-backup-written ]]
-		[[ ${SEED_MODE:-missing} != low_disk ]]
-		;;
-	*' portable oras-image '*) printf 'fixture-oras@sha256:%064d\n' 9 ;;
-	*' portable package '*) printf '%s\n' ghcr.io/ruoshui-git/temple_inventory-seed ;;
-	*' portable oci-size '*) printf '1024\n' ;;
-	*' portable seed '*)
-		case ${SEED_MODE:-} in
-			fail_seed|fail_seed_encrypted) printf '{invalid\n' >"$volume/sites/$SITE_NAME/site_config.json" ;;
-			fail_seed_no_key) printf '{"db_name":"unexpected","encryption_key":"unexpected"}\n' >"$volume/sites/$SITE_NAME/site_config.json" ;;
-		esac
-		[[ ${SEED_MODE:-missing} != fail_seed* ]] || exit 41
-		TZ=America/New_York date +%F
-		;;
-	*' portable site '*)
-		python3 -c 'import json,sys; print(json.dumps(["Administrator", *json.load(open(sys.argv[1]))]))' "$LIFECYCLE_ROOT/demo-users.json"
-		;;
-	*' restore /sample-seed/database.sql.gz '*)
-		touch "$volume/sites/$SITE_NAME/private/files/partial"
-		if [[ ${SEED_MODE:-} == changed_config ]]; then
-			printf '{"db_name":"unexpected"}\n' >"$volume/sites/$SITE_NAME/site_config.json"
-		fi
-		[[ ${SEED_MODE:-missing} != partial && ${SEED_MODE:-missing} != fail_seed* ]]
-		;;
-	*' -e SAMPLE_BACKUP_DIR='*' backend python3 -c '*)
-		cd "$volume"
-		args=("$@")
-		for arg; do
-			if [[ $arg == SAMPLE_BACKUP_DIR=* ]]; then
-				mounted=${arg#SAMPLE_BACKUP_DIR=/home/frappe/frappe-bench/sites}
-				export SAMPLE_BACKUP_DIR=$volume/sites$mounted
-			fi
-		done
-		python3 -c "${args[-2]}" "${args[-1]}"
-		;;
-	*' reinstall --yes '*)
-		if [[ $ENVIRONMENT == sample && -e $volume/sites/$SITE_NAME/private/files/partial ]]; then
-			echo 'partial attachments survived the fallback wipe' >&2
-			exit 83
-		fi
-		if [[ $ENVIRONMENT == sample ]]; then
-			if compgen -G "$LIFECYCLE_ROOT/sample/.sample-seed.*" >/dev/null; then
-				echo 'abandoned seed scratch survived until reinstall' >&2
-				exit 86
-			fi
-			python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["db_name"] == "preserved"' \
-				"$volume/sites/$SITE_NAME/site_config.json"
-		fi
-		;;
-	*' restore "$DIR/${db[0]}" '*)
-		[[ $ENVIRONMENT == sample && ! -e $volume/sites/$SITE_NAME/private/files/partial ]]
-		for arg; do
-			if [[ $arg == DIR=* ]]; then
-				mounted=${arg#DIR=/home/frappe/frappe-bench/sites}
-				export DIR=$volume/sites$mounted
-			fi
-		done
-		script=${!#}
-		script=${script//\/home\/frappe\/frappe-bench\/sites/$volume\/sites}
-		bench() {
-			[[ $* == *' restore '* ]] || return 81
-			cat "$SITE_CONFIG" >"$LIFECYCLE_ROOT/key-at-restore"
-			if [[ $* == *-database-enc.sql.gz* ]]; then
-				python3 -c 'import json, sys; assert json.load(open(sys.argv[1])).get("backup_encryption_key") == "generated", "missing generated backup key"' "$SITE_CONFIG" || return 84
-			fi
-			printf '{"encryption_key":"during-restore","db_name":"unexpected"}\n' >"$SITE_CONFIG"
-		}
-		export -f bench
-		SITE_CONFIG=$volume/sites/$SITE_NAME/site_config.json bash -c "$script"
-		touch "$LIFECYCLE_ROOT/sample-recovered"
-		;;
 esac
-STUB
-cat >"$test_root/bin/date" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ ${SEED_MODE:-} == rollover && ${TZ:-} == America/New_York && $* == +%F && ! -e $LIFECYCLE_ROOT/seed-day-read ]]; then
-	touch "$LIFECYCLE_ROOT/seed-day-read"
-	exec /bin/date -d yesterday +%F
-fi
-exec /bin/date "$@"
 STUB
 cat >"$test_root/bin/rclone" <<'STUB'
 #!/usr/bin/env bash
@@ -321,19 +172,6 @@ chmod +x "$test_root/bin/"*
 export STACK_SOURCE=$source_dir
 export IMAGE_FIXTURE_ROOT=$test_root/images
 export PATH=$test_root/bin:$PATH
-python3 - "$source_dir/../../temple_inventory/native_samples.py" >"$test_root/demo-users.json" <<'PY'
-import ast
-import json
-import sys
-from pathlib import Path
-
-tree = ast.parse(Path(sys.argv[1]).read_text())
-accounts = next(
-	node.value for node in tree.body if isinstance(node, ast.Assign)
-	and any(isinstance(target, ast.Name) and target.id == "SEED_ACCOUNTS" for target in node.targets)
-)
-print(json.dumps([email for _, email, _ in ast.literal_eval(accounts)]))
-PY
 bash "$test_root/staging/deploy.sh" stop >/dev/null
 bash "$test_root/staging/deploy.sh" refresh >/dev/null
 [[ ! -e $stage_site/../.restore ]]
@@ -406,56 +244,38 @@ for environment in staging production; do
 	[[ ! -e $volume/sites/.restore ]]
 done
 printf 'PASS: staging replaces attachments, production overlays them, and restore scratch is cleared on success and failure\n'
-# Without a trusted digest, sample reinstalls without contacting the registry.
+# A staging deploy updates the installed scripts, retains two backups and reports drift.
 NEW_IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 2)
-mkdir -p "$test_root/sample/state"
-cp "$source_dir/"*.sh "$test_root/sample/"
-printf 'sample\n' >"$test_root/sample/ENVIRONMENT"
-printf 'SITE_NAME=sample.kufang.online\nDB_ROOT_PASSWORD=dummy\n' >"$test_root/sample/.env"
-printf '%s\n' "$TEST_IMAGE" >"$test_root/sample/state/current"
-printf 'IMAGE=%s\n' "$TEST_IMAGE" >"$test_root/sample/image.env"
-sample_dir=$test_root/volumes/sample/sites/sample.kufang.online
-mkdir -p "$sample_dir/"{public,private}/files
-printf '{"db_name":"preserved"}\n' >"$sample_dir/site_config.json"
-for environment in sample staging; do
-	backup_path=$test_root/volumes/$environment/sites/.deploy-backups
-	for day in 01 02 03 04 05; do mkdir -p "$backup_path/202610${day}T000000Z"; done
-done
+backup_path=$test_root/volumes/staging/sites/.deploy-backups
+rm -rf -- "$backup_path"
+for day in 01 02 03 04 05; do mkdir -p "$backup_path/202610${day}T000000Z"; done
+rm "$test_root/staging/backupstore.py"
+: >"$test_root/staging/state/history"
 : >"$test_root/calls"
-printf '# host-only edit\n' >>"$test_root/sample/common.sh"
+printf '# host-only edit\n' >>"$test_root/staging/common.sh"
 mkdir -p "$test_root/drift/edge"
 printf 'host dispatch\n' >"$test_root/drift/dispatch"
 printf 'host compose\n' >"$test_root/drift/edge/nonprod.yaml"
 export KUFANG_DISPATCH_PATH=$test_root/drift/dispatch KUFANG_EDGE_PATH=$test_root/drift/edge
-export LOCK_PROBE=$test_root/sample/state/deploy.lock
-SEED_MODE=remote TEST_IMAGE=$NEW_IMAGE bash "$test_root/sample/deploy.sh" deploy "$NEW_IMAGE" >"$test_root/self-update-output"
+export LOCK_PROBE=$test_root/staging/state/deploy.lock
+TEST_IMAGE=$NEW_IMAGE bash "$test_root/staging/deploy.sh" deploy "$NEW_IMAGE" >"$test_root/self-update-output"
 python3 - "$test_root" <<'PY'
-import json
 import pathlib
 import sys
 root = pathlib.Path(sys.argv[1])
 commands = (root / "calls").read_text().splitlines()
 def first(fragment):
 	return next(i for i, line in enumerate(commands) if fragment in line)
-assert not any(" migrate" in line for line in commands)
-assert first("set-maintenance-mode on") < first("stop scheduler queue-short queue-long") < first("stop backend websocket") < first(" reinstall --yes")
-assert first("set-maintenance-mode on") < first("find public/files private/files") < first(" reinstall --yes")
-assert not any("temple_inventory-seed" in line for line in commands)
-assert first(" portable verify /home/frappe/frappe-bench/sites/.sample-snapshot/pinned-") < first(" backup --with-files") < first("set-maintenance-mode on")
-assert first(" reinstall --yes") < first("install-app erpnext temple_inventory") < first("purge-jobs") < first(" portable seed ")
-assert sum(" portable seed " in line for line in commands) == 1
-assert sum(" portable site " in line for line in commands) == 1
-assert not any("set-password" in line for line in commands)
-assert first(" portable seed ") < first(" portable site ") < first(" portable save ") < first("set-maintenance-mode off")
-credentials = (root / "sample/credentials.txt").read_text().splitlines()[1:]
-users = json.loads((root / "demo-users.json").read_text())
-assert users and credentials == ["Administrator admin", *(f"{user} admin" for user in users)]
-retained = sorted(path.name for path in (root / "volumes/sample/sites/.deploy-backups").iterdir())
-assert len(retained) == 2 and retained[0] == "20261005T000000Z"
+assert first(" backup --with-files") < first("set-maintenance-mode on")
+assert first("set-maintenance-mode on") < first("stop scheduler queue-short queue-long") < first("stop backend websocket") < first(" migrate")
+assert first(" migrate") < first("set-maintenance-mode off")
+retained = sorted(path.name for path in (root / "volumes/staging/sites/.deploy-backups").iterdir())
+assert len(retained) == 2 and retained[0] == "20261005T000000Z", retained
+assert any(f".deploy-backups/{retained[1]}" in line for line in commands if " backup --with-files" in line)
 PY
-[[ $(cat "$test_root/sample/state/current") == "$NEW_IMAGE" ]]
+[[ $(cat "$test_root/staging/state/current") == "$NEW_IMAGE" ]]
 grep -q 'stack updated: common.sh' "$test_root/self-update-output"
-cmp "$source_dir/backupstore.py" "$test_root/sample/backupstore.py"
+cmp "$source_dir/backupstore.py" "$test_root/staging/backupstore.py"
 grep -q 'stack updated: backupstore.py' "$test_root/self-update-output"
 grep -q "stack drift: $test_root/drift/dispatch differs" "$test_root/self-update-output"
 grep -q "stack drift: $test_root/drift/edge/nonprod.yaml differs" "$test_root/self-update-output"
@@ -464,98 +284,13 @@ if grep -q "stack drift: $test_root/drift/edge/production.yaml" "$test_root/self
 	exit 1
 fi
 [[ -f $test_root/lock-held-after-exec ]]
-grep -q 'stack-backup/.*/common.sh' < <(find "$test_root/sample/stack-backup" -type f)
-grep -q ' stack-updated ' "$test_root/sample/state/history"
-[[ $(grep -c ' stack-updated ' "$test_root/sample/state/history") == 1 ]]
+grep -q 'stack-backup/.*/common.sh' < <(find "$test_root/staging/stack-backup" -type f)
+grep -q ' stack-updated ' "$test_root/staging/state/history"
+[[ $(grep -c ' stack-updated ' "$test_root/staging/state/history") == 1 ]]
 : >"$test_root/calls"
-TEST_IMAGE=$NEW_IMAGE bash "$test_root/sample/deploy.sh" deploy "$NEW_IMAGE" >"$test_root/current-output"
+TEST_IMAGE=$NEW_IMAGE bash "$test_root/staging/deploy.sh" deploy "$NEW_IMAGE" >"$test_root/current-output"
 grep -q 'stack: current' "$test_root/current-output"
-[[ $(grep -c ' stack-updated ' "$test_root/sample/state/history") == 1 ]]
-# A snapshot seeded today from the same source restores instead of reseeding.
-NEWER_IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 3)
-: >"$test_root/calls"
-SEED_MODE=warm TEST_IMAGE=$NEWER_IMAGE bash "$test_root/sample/deploy.sh" deploy "$NEWER_IMAGE" >/dev/null
-python3 - "$test_root" <<'PY'
-import pathlib
-import sys
-root = pathlib.Path(sys.argv[1])
-commands = (root / "calls").read_text().splitlines()
-def first(fragment):
-	return next(i for i, line in enumerate(commands) if fragment in line)
-assert not any(" reinstall " in line or " portable seed " in line or "temple_inventory-seed" in line for line in commands)
-assert first("--entrypoint env backend") < first(" backup --with-files") < first("set-maintenance-mode on")
-restore = first(" restore /home/frappe/frappe-bench/sites/.sample-snapshot/")
-assert first("find public/files private/files") < restore < first("clear-cache") < first("set-maintenance-mode off")
-PY
-[[ $(cat "$test_root/sample/state/current") == "$NEWER_IMAGE" ]]
-# Cold registry hit, failed verification, partial restore and failed fallback.
-mkdir -p "$sample_dir/"{public,private}/files
-COLD_IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 11)
-SEED_DIGEST=sha256:$(printf '%064d' 7)
-for mode in missing remote invalid low_disk rollover partial changed_config fail_seed fail_seed_no_key fail_seed_encrypted; do
-	: >"$test_root/calls"
-	rm -rf -- "$test_root/volumes/sample/sites/.deploy-backups"
-	rm -f "$sample_dir/private/files/partial" "$test_root/sample-recovered" "$test_root/sample-backup-written"
-	export SEED_MODE=$mode
-	if [[ $mode == fail_seed || $mode == fail_seed_encrypted ]]; then
-		printf '{"db_name":"preserved","encryption_key":"old"}\n' >"$sample_dir/site_config.json"
-	else
-		printf '{"db_name":"preserved"}\n' >"$sample_dir/site_config.json"
-	fi
-	printf '%s\n' "$NEWER_IMAGE" >"$test_root/sample/state/current"
-	printf 'IMAGE=%s\n' "$NEWER_IMAGE" >"$test_root/sample/image.env"
-	if TEST_IMAGE=$COLD_IMAGE bash "$test_root/sample/deploy.sh" deploy "$COLD_IMAGE" "$SEED_DIGEST" >"$test_root/seed-output"; then
-		[[ $mode != fail_seed* ]]
-	else
-		[[ $mode == fail_seed* && -f $test_root/sample-recovered ]]
-		grep -q "recovered on $NEWER_IMAGE" "$test_root/seed-output"
-	fi
-	python3 - "$test_root" "$mode" "$SEED_DIGEST" <<'PYTHON'
-import json
-import pathlib
-import sys
-root, mode, digest = pathlib.Path(sys.argv[1]), *sys.argv[2:]
-commands = (root / "calls").read_text().splitlines()
-def index(fragment):
-	return next(i for i, command in enumerate(commands) if fragment in command)
-def count(fragment):
-	return sum(fragment in command for command in commands)
-registry = "ghcr.io/ruoshui-git/temple_inventory-seed"
-assert not count(f" resolve {registry}")
-assert index(f" manifest fetch {registry}@{digest}") < index(" backup --with-files")
-if mode != "missing":
-	assert index(f" pull {registry}@{digest}") < index(" portable verify /sample-seed ") < index(" backup --with-files")
-if mode not in {"missing", "invalid"}:
-	assert index(" backup --with-files") < index(" portable headroom sites 4096") < index("set-maintenance-mode on")
-assert count(" restore /sample-seed/") == int(mode not in {"missing", "invalid", "low_disk", "rollover"})
-assert count(" reinstall --yes") == int(mode != "remote")
-assert count(" portable seed ") == int(mode != "remote")
-assert count("find public/files private/files") == {
-	"missing": 1, "remote": 1, "invalid": 1, "low_disk": 1, "rollover": 1, "partial": 2,
-	"changed_config": 2, "fail_seed": 3, "fail_seed_no_key": 3, "fail_seed_encrypted": 3,
-}[mode]
-if mode == "remote":
-	assert index(" portable site ") < index("set-maintenance-mode off") < index('mv -T -- "$stage" "$cache"')
-elif mode.startswith("fail_seed"):
-	assert index(" portable seed ") < index('restore "$DIR/') < index("set-maintenance-mode off")
-	assert (root / "sample/state/current").read_text().strip().endswith("03")
-	for config_file in (
-		root / "key-at-restore",
-		root / "volumes/sample/sites/sample.kufang.online/site_config.json",
-	):
-		config = json.loads(config_file.read_text())
-		assert config["db_name"] == "preserved"
-		if mode in {"fail_seed", "fail_seed_encrypted"}:
-			assert config["encryption_key"] == "old"
-		else:
-			assert "encryption_key" not in config
-		if mode == "fail_seed_encrypted":
-			assert config["backup_encryption_key"] == "generated"
-assert not any((root / "sample").glob(".sample-seed.*"))
-PYTHON
-done
-unset SEED_MODE
-rm -f "$test_root/sample-recovered"
+[[ $(grep -c ' stack-updated ' "$test_root/staging/state/history") == 1 ]]
 OLDER_IMAGE=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 4)
 older_digest=${OLDER_IMAGE##*:}
 mkdir -p "$test_root/images/$older_digest/deploy/stack" "$test_root/images/$older_digest/deploy/edge"
@@ -565,12 +300,13 @@ cp -a "$source_dir/../edge/." "$test_root/images/$older_digest/deploy/edge/"
 rm "$test_root/images/$older_digest/deploy/stack/backupstore.py"
 printf 'backup_volume=/home/frappe/frappe-bench/sites/.deploy-backups\n' >"$test_root/images/$older_digest/deploy/stack/backup-common.sh"
 printf '# scripts from older image\n' >>"$test_root/images/$older_digest/deploy/stack/common.sh"
-for n in $(seq -w 1 11); do mkdir -p "$test_root/sample/stack-backup/20200101T0000${n}Z"; done
+for n in $(seq -w 1 11); do mkdir -p "$test_root/staging/stack-backup/20200101T0000${n}Z"; done
 : >"$test_root/calls"
-TEST_IMAGE=$OLDER_IMAGE bash "$test_root/sample/deploy.sh" deploy "$OLDER_IMAGE" >"$test_root/older-output"
-grep -q '# scripts from older image' "$test_root/sample/common.sh"
-[[ $(find "$test_root/sample/stack-backup" -mindepth 1 -maxdepth 1 -type d | wc -l) == 10 ]]
-[[ $(cat "$test_root/sample/state/current") == "$OLDER_IMAGE" ]]
+TEST_IMAGE=$OLDER_IMAGE bash "$test_root/staging/deploy.sh" deploy "$OLDER_IMAGE" >"$test_root/older-output"
+grep -q '# scripts from older image' "$test_root/staging/common.sh"
+[[ $(find "$test_root/staging/stack-backup" -mindepth 1 -maxdepth 1 -type d | wc -l) == 10 ]]
+[[ $(cat "$test_root/staging/state/current") == "$OLDER_IMAGE" ]]
+bash "$test_root/staging/deploy.sh" deploy "$TEST_IMAGE" >/dev/null
 
 test_rollback_preserves_backup_reader() (
 	local staging=$test_root/staging older_stack=$test_root/images/$older_digest/deploy/stack
@@ -640,7 +376,10 @@ test_rollback_preserves_nightly_backup_guard() (
 test_rollback_preserves_nightly_backup_guard
 
 test_staging_promotion() (
-	local staging=$test_root/staging candidate stack digest
+	local staging=$test_root/staging candidate stack digest day
+	local backup_path=$test_root/volumes/staging/sites/.deploy-backups
+	rm -rf -- "$backup_path"
+	for day in 01 02 03 04 05; do mkdir -p "$backup_path/202610${day}T000000Z"; done
 	candidate=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 6)
 	digest=${candidate##*:}
 	# Pack-capable image from before the addition of the promote action.
@@ -789,34 +528,34 @@ STUB
 )
 test_prepare_failure_clears_restore_scratch
 
-test_sample_prune_preserves_promotion_images() (
-	local staging=$test_root/staging candidate recovery unused sample_image
+test_production_prune_preserves_promotion_images() (
+	local staging=$test_root/staging candidate recovery unused production_image
 	candidate=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 8)
 	recovery=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 9)
 	unused=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 7)
-	sample_image=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 10)
+	production_image=ghcr.io/ruoshui-git/temple_inventory@sha256:$(printf '%064d' 10)
 	cp -a "$test_root/fixture" "$test_root/prune-fixture"
 	printf '%s\n' "$recovery" >"$test_root/prune-fixture/image.txt"
 	(cd "$test_root/prune-fixture" && sha256sum database.sql.gz public-files.tgz private-files.tgz site_config.json image.txt >SHA256SUMS)
 	printf '%s\n' "$candidate" "$recovery" "$unused" >"$test_root/local-images"
 	: >"$test_root/restore-images"
-	if LOCK_PROBE="" DEDUP_FIXTURE=$test_root/prune-fixture PRUNE_SAMPLE_IMAGE=$sample_image TEST_IMAGE=$recovery FAIL_MIGRATE=1 \
+	if LOCK_PROBE="" DEDUP_FIXTURE=$test_root/prune-fixture PRUNE_PRODUCTION_IMAGE=$production_image TEST_IMAGE=$recovery FAIL_MIGRATE=1 \
 		bash "$staging/deploy.sh" promote "$candidate" >"$test_root/prune-output" 2>&1; then
-		echo 'FAIL: promotion hid a failed migration after sample prune' >&2
+		echo 'FAIL: promotion hid a failed migration after production prune' >&2
 		exit 1
 	fi
-	if [[ $(cat "$test_root/pruned-sample") != "$unused" ]]; then
-		echo 'FAIL: sample prune removed an in-flight staging promotion image' >&2
-		cat "$test_root/pruned-sample" >&2
+	if [[ $(cat "$test_root/pruned-production") != "$unused" ]]; then
+		echo 'FAIL: production prune removed an in-flight staging promotion image' >&2
+		cat "$test_root/pruned-production" >&2
 		exit 1
 	fi
 	[[ $(cat "$test_root/restore-images") == "$recovery"$'\n'"$recovery" ]]
 	grep -Fq "recovered on $recovery" "$test_root/prune-output"
 	[[ ! -e $staging/state/protected-images ]]
 	rm "$test_root/local-images"
-	printf 'PASS: sample prune retains both staging promotion images and promotion releases them after recovery\n'
+	printf 'PASS: production prune retains both staging promotion images and promotion releases them after recovery\n'
 )
-test_sample_prune_preserves_promotion_images
+test_production_prune_preserves_promotion_images
 
 # Production drift is warning-only, including systemd units, and deploy completes.
 mkdir -p "$test_root/production/state" "$test_root/drift/systemd"
@@ -843,5 +582,5 @@ assert first("set-maintenance-mode on") < first("stop scheduler queue-short queu
 assert first("stop scheduler queue-short queue-long") < first("stop backend websocket")
 assert first("stop backend websocket") < first("migrate")
 PY
-printf 'PASS: stopped staging refresh order, mail policy, backup ownership, same-digest promotion history, production bootstrap zero-count verification, sample reseed, older-image rollback, backup pruning, stack drift, and same-day snapshot\n'
+printf 'PASS: stopped staging refresh order, mail policy, backup ownership, same-digest promotion history, production bootstrap zero-count verification, older-image rollback, backup pruning and stack drift\n'
 bash "$source_dir/tests/backup-security.sh"

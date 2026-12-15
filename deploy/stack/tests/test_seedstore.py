@@ -123,7 +123,7 @@ class SeedStoreTests(unittest.TestCase):
 			{"day": "2000-01-01"},
 			{"frameworks": {**IDENTITY["frameworks"], "erpnext": {"tag": "v16", "commit": "d" * 40}}},
 			{"seed_args": {"data": "empty"}},
-			{"site": "sample.kufang.online"},
+			{"site": "other.localhost"},
 			{"zone": "UTC"},
 			{"format": True},
 		):
@@ -290,89 +290,6 @@ class SeedStoreTests(unittest.TestCase):
 			self.assertIn(expected, result.stderr)
 			self.assertFalse(destination.exists())
 			self.assertFalse(marker.exists())
-
-	def test_workflow_waits_for_publication_to_settle_without_requiring_success(self):
-		workflows = STACK.parents[1] / ".github/workflows"
-		sample = (workflows / "sample.yml").read_text()
-		deploy = sample.split("  deploy:\n", 1)[1]
-		publish = sample.split("  publish-seed:\n", 1)[1].split("  deploy:\n", 1)[0]
-		self.assertIn("needs: [release, publish-seed]", deploy)
-		self.assertIn(
-			"if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.ref != '' }}",
-			deploy,
-		)
-		self.assertIn("needs: ci", publish)
-		self.assertIn("needs.ci.outputs.seed_artifact != ''", publish)
-		self.assertIn("actions/download-artifact@", publish)
-		self.assertNotIn("actions/cache/", publish)
-		ci = (workflows / "ci.yml").read_text()
-		self.assertIn("if: steps.seed-bundle.outcome == 'success'", ci)
-		self.assertLess(ci.index("id: seed-upload"), ci.index("- name: Native inventory tests"))
-
-	def test_workflow_passes_only_the_digest_published_by_a_main_push(self):
-		sample = (STACK.parents[1] / ".github/workflows/sample.yml").read_text()
-		publish, deploy = sample.split("  publish-seed:\n", 1)[1].split("  deploy:\n", 1)
-		self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/main'", publish)
-		self.assertIn("digest: ${{ steps.push.outputs.digest }}", publish)
-		self.assertIn("push --format json", publish)
-		self.assertIn("needs.publish-seed.result == 'success' && needs.publish-seed.outputs.digest", deploy)
-		self.assertIn('deploy "$IMAGE_REF" "${seed_args[@]}"', deploy)
-
-	def test_workflow_sends_digest_only_when_host_probe_succeeds(self):
-		workflow = (STACK.parents[1] / ".github/workflows/sample.yml").read_text()
-		deploy = workflow.split("          chmod 600 ~/.ssh/id_ed25519\n", 1)[1].split("      - name:", 1)[0]
-		scratch = self.bundle.parent
-		ssh = scratch / "ssh"
-		ssh.write_text(
-			"""#!/usr/bin/env bash
-set -eu
-while [[ $1 == -o ]]; do shift 2; done
-shift # target
-printf '%s\n' "$*" >>"$SSH_CALLS"
-case $1 in
-	status)
-		[[ $* == 'status seed-digest' ]] || exit 90
-		case $HOST_VERSION in
-			old-dispatch|old-entry-point) exit 1 ;;
-			* ) printf 'seed-digest: supported\n' ;;
-		esac
-		;;
-	deploy)
-		case $HOST_VERSION in
-			old-dispatch|old-entry-point) [[ $# == 2 ]] || exit 1 ;;
-			*) [[ $# == 3 ]] || exit 90 ;;
-		esac
-		[[ $HOST_VERSION != deploy-fails ]] || exit 42
-		;;
-esac
-"""
-		)
-		ssh.chmod(0o700)
-		calls = scratch / "calls"
-		image = "ghcr.io/ruoshui-git/temple_inventory@sha256:" + "a" * 64
-		digest = "sha256:" + "b" * 64
-		for version in ("old-dispatch", "old-entry-point", "supported", "deploy-fails", "no-seed"):
-			with self.subTest(version=version):
-				calls.unlink(missing_ok=True)
-				result = subprocess.run(
-					["bash", "-eo", "pipefail", "-c", deploy],
-					env={
-						**os.environ,
-						"PATH": f"{scratch}:{os.environ['PATH']}",
-						"SSH_CALLS": str(calls),
-						"TARGET": "sample-fixture",
-						"HOST_VERSION": "old-dispatch" if version == "no-seed" else version,
-						"IMAGE_REF": image,
-						"SEED_DIGEST": "" if version == "no-seed" else digest,
-					},
-					capture_output=True,
-					text=True,
-					check=False,
-				)
-				self.assertEqual(result.returncode, 42 if version == "deploy-fails" else 0, result.stderr)
-				expected = [] if version == "no-seed" else ["status seed-digest"]
-				arguments = f"{image} {digest}" if version in {"supported", "deploy-fails"} else image
-				self.assertEqual(calls.read_text().splitlines(), [*expected, f"deploy {arguments}"])
 
 	def test_ci_cache_save_refuses_a_seed_that_crossed_midnight(self):
 		scratch = self.bundle.parent
